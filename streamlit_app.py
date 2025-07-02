@@ -3,8 +3,11 @@ import pandasai as pai
 from pandasai_openai import OpenAI
 import os
 from dotenv import load_dotenv
+import sqlite3
+import json
+from datetime import datetime
 import pandas as pd
-from PIL import Image
+
 
 
 # Load environment variables
@@ -12,9 +15,10 @@ load_dotenv()
 
 # Configure the page
 st.set_page_config(
-    page_title="Chat with Database",
-    page_icon="💬",
-    layout="wide"
+    page_title="Database Analytics Platform",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
 # Initialize session state
@@ -22,9 +26,98 @@ if 'df' not in st.session_state:
     st.session_state.df = None
 if 'chat_history' not in st.session_state:
     st.session_state.chat_history = []
+if 'initialized' not in st.session_state:
+    st.session_state.initialized = False
+if 'data_loaded' not in st.session_state:
+    st.session_state.data_loaded = False
+if 'user_id' not in st.session_state:
+    # Try to get user_id from URL parameters first (for persistence across reloads)
+    user_id_from_url = st.query_params.get('user_id', None)
+    if user_id_from_url:
+        st.session_state.user_id = user_id_from_url
+    else:
+        # Generate a new unique user ID and add it to URL
+        import uuid
+        new_user_id = str(uuid.uuid4())[:8]
+        st.session_state.user_id = new_user_id
+        # Update URL to include user_id for reload persistence
+        st.query_params['user_id'] = new_user_id
+
+# Database functions
+def init_database():
+    """Initialize SQLite database for storing query history"""
+    conn = sqlite3.connect('query_history.db')
+    cursor = conn.cursor()
+    
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS query_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            query TEXT NOT NULL,
+            response_type TEXT NOT NULL,
+            response_data TEXT,  -- JSON or string data
+            generated_code TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
+    conn.commit()
+    conn.close()
+
+def save_query_to_db(query, response, generated_code):
+    """Save a query and its response to the database"""
+    try:
+        conn = sqlite3.connect('query_history.db')
+        cursor = conn.cursor()
+        
+        # Process response based on type
+        if hasattr(response, 'type') and hasattr(response, 'value'):
+            response_type = response.type
+            response_value = response.value
+            
+            if response_type == "dataframe":
+                # Convert DataFrame to JSON for storage
+                response_data = response_value.to_json(orient='records')
+            elif response_type == "chart":
+                # Store chart path in response_data
+                response_data = str(response_value)
+            else:
+                # String, number, or other types
+                response_data = str(response_value)
+        else:
+            response_type = "unknown"
+            response_data = str(response)
+            
+        cursor.execute('''
+            INSERT INTO query_history 
+            (user_id, timestamp, query, response_type, response_data, generated_code)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (
+            st.session_state.user_id,
+            datetime.now().isoformat(),
+            query,
+            response_type,
+            response_data,
+            generated_code
+        ))
+        
+        conn.commit()
+        conn.close()
+        return True
+        
+    except Exception as e:
+        st.error(f"Error saving to database: {e}")
+        return False
+
+# Initialize database on startup
+init_database()
 
 def initialize_pandasai():
-    """Initialize PandasAI with API keys"""
+    """Initialize PandasAI with API keys - only if not already initialized"""
+    if st.session_state.get('initialized', False):
+        return True
+        
     try:
         llm = OpenAI(api_token=os.getenv("OPENAI_API_KEY"))
         pai.api_key.set(os.getenv("PANDASAI_API_KEY"))
@@ -34,15 +127,20 @@ def initialize_pandasai():
             "verbose": True,
             "save_logs": True,
         })
+        st.session_state.initialized = True
         return True
     except Exception as e:
         st.error(f"Error initializing PandasAI: {str(e)}")
         return False
 
 def load_data():
-    """Load the CSV data"""
+    """Load the CSV data - only if not already loaded"""
+    if st.session_state.get('data_loaded', False) and st.session_state.df is not None:
+        return st.session_state.df
+        
     try:
         df = pai.read_csv("data/drc_mv_cfm_stock_of_lmis_2025_06_24.csv")
+        st.session_state.data_loaded = True
         return df
     except Exception as e:
         st.error(f"Error loading data: {str(e)}")
@@ -54,94 +152,194 @@ def display_response(response):
         response_type = response.type
         response_value = response.value
         
-        st.write(f"**Response Type:** {response_type}")
+        # Create a nice info box for response type
+        col1, col2 = st.columns([1, 4])
+        with col1:
+            if response_type == "dataframe":
+                st.info("Data Table")
+            elif response_type == "chart":
+                st.info("Visualization")
+            elif response_type == "string":
+                st.info("Text Response")
+            elif response_type == "number":
+                st.info("Numeric Result")
+            else:
+                st.info(f"{response_type.title()}")
         
-        if response_type == "dataframe":
-            st.dataframe(response_value)
-        elif response_type == "chart":
-            try:
-                # Response value should be the path to the plot
-                if os.path.exists(response_value):
-                    # image = Image.open(response_value)
-                    st.image(response_value, caption="Generated Plot")
+        with col2:
+            if response_type == "dataframe":
+                st.dataframe(response_value, use_container_width=True)
+            elif response_type == "chart":
+                try:
+                    # Response value should be the path to the plot
+                    if os.path.exists(response_value):
+                        st.image(response_value, caption="Generated Visualization", use_container_width=True)
+                        with st.expander("View Details"):
+                            st.caption(f"File path: `{response_value}`")
+                    else:
+                        st.error("Visualization file not found: " + str(response_value))
+                except Exception as e:
+                    st.error("Error displaying visualization: " + str(e))
+                    st.code(f"Debug info: {response_value}")
+            elif response_type in ["string", "number"]:
+                if response_type == "number":
+                    # Display numbers in a nice metric format
+                    st.metric("Result", response_value)
                 else:
-                    st.error(f"Plot file not found: {response_value}")
-            except Exception as e:
-                st.error(f"Error displaying plot: {str(e)}")
-        elif response_type in ["string", "number"]:
-            st.write(response_value)
-        else:
-            st.write(response_value)
+                    st.markdown(f"**Answer:** {response_value}")
+            else:
+                st.write(response_value)
     else:
         # Fallback for different response formats
         st.write(response)
 
 # Main app
 def main():
-    st.title("💬 Chat with Database")
-    st.markdown("Ask questions about your data using natural language!")
+    # Header
+    st.title("Database Analytics Platform")
+    st.markdown("Professional data analysis and insights generation")
+    st.markdown("---")
     
-    # Initialize PandasAI
-    if not initialize_pandasai():
-        st.stop()
+    # Sidebar
+    with st.sidebar:
+        st.markdown("### System Control Panel")
+        
+        # User session info
+        with st.expander("User Session", expanded=False):
+            st.info(f"Session ID: {st.session_state.user_id}")
+            
+            # Optional: Allow user to set custom identifier
+            custom_id = st.text_input("Custom User ID (optional):", 
+                                    placeholder="Enter your name or ID",
+                                    help="This will be used to identify your queries in the database")
+            if custom_id and custom_id != st.session_state.user_id:
+                st.session_state.user_id = custom_id
+                st.query_params['user_id'] = custom_id
+                st.rerun()
+        
+        # Status indicators
+        if st.session_state.get('initialized', False):
+            st.success("✓ System Operational")
+        else:
+            st.warning("⚬ System Initializing")
+        
+        if st.session_state.df is not None:
+            st.success("✓ Dataset Loaded")
+            
+            # Dataset stats
+            st.markdown("### � Dataset Overview")
+            try:
+                if hasattr(st.session_state.df, 'shape'):
+                    rows, cols = st.session_state.df.shape
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        st.metric("Records", f"{rows:,}")
+                    with col2:
+                        st.metric("Fields", cols)
+            except:
+                st.info("Dataset successfully loaded")
+        
+        st.markdown("---")
+        
+        # Chat history count
+        chat_count = len(st.session_state.chat_history)
+        st.metric("Query History", chat_count)
+    
+    # Main content area
+    # Initialize PandasAI (only once)
+    if not st.session_state.get('initialized', False):
+        with st.spinner("Initializing system..."):
+            if initialize_pandasai():
+                # Don't rerun after initialization to preserve state
+                pass
+            else:
+                st.stop()
     
     # Load data if not already loaded
     if st.session_state.df is None:
-        with st.spinner("Loading data..."):
+        with st.spinner("Loading dataset..."):
             st.session_state.df = load_data()
+            if st.session_state.df is not None:
+                # Don't rerun after loading to preserve state
+                pass
     
     if st.session_state.df is None:
-        st.error("Failed to load data. Please check your data file and try again.")
+        st.error("Failed to load dataset. Please verify the data file path and try again.")
         st.stop()
     
-    # Display data info
-    with st.expander("📊 Dataset Information"):
-        st.write(f"**Shape:** {st.session_state.df.shape}")
-        st.write("**First 5 rows:**")
-        # Convert to pandas DataFrame for display if needed
-        if hasattr(st.session_state.df, 'head'):
-            st.dataframe(st.session_state.df.head())
-        else:
-            st.write("Data loaded successfully")
+    # Dataset preview
+    if st.session_state.df is not None:
+        with st.expander("Dataset Preview", expanded=False):
+            col1, col2 = st.columns([3, 1])
+            with col1:
+                st.markdown("**Sample data (first 5 records):**")
+            with col2:
+                if st.button("Refresh Preview"):
+                    # Only refresh the preview, don't reload everything
+                    pass
+            
+            try:
+                if hasattr(st.session_state.df, 'head'):
+                    st.dataframe(st.session_state.df.head(), use_container_width=True)
+                else:
+                    st.success("Dataset loaded and ready for analysis")
+            except Exception as e:
+                st.warning(f"Preview not available: {str(e)}")
     
-    # Chat interface
+    # Query interface
     st.markdown("---")
-    st.subheader("🤖 Chat Interface")
     
-    # Display chat history
-    for i, (question, response) in enumerate(st.session_state.chat_history):
-        with st.container():
-            st.markdown(f"**You:** {question}")
-            with st.container():
-                st.markdown("**AI:**")
-                display_response(response)
-            st.markdown("---")
+    # Query input
+    st.markdown("### Data Query Interface")
     
-    # Input for new question
-    question = st.text_input("Ask a question about the data:", placeholder="e.g., What is the total stock value?")
+    # Use a form to handle the input and submission
+    with st.form("question_form", clear_on_submit=True):
+        question = st.text_input(
+            "Enter your data analysis query:",
+            placeholder="e.g., Show me a chart of stock trends over time, Calculate total inventory value...",
+            key="question_input"
+        )
+        
+        send_button = st.form_submit_button("Execute Query", type="primary")
     
-    if st.button("Send", type="primary") and question:
-        with st.spinner("Processing your question..."):
+    # Process question
+    if send_button and question:
+        with st.spinner("Processing query..."):
             try:
                 response = st.session_state.df.chat(question)
                 
-                # Add to chat history
-                st.session_state.chat_history.append((question, response))
+                # Get the generated code
+                generated_code = getattr(response, 'last_code_executed', 'No code available')
                 
-                # Display the latest response
-                st.markdown("**AI:**")
-                display_response(response)
+                # Save to database for future reference
+                save_query_to_db(question, response, generated_code)
                 
-                # Rerun to update the chat history display
-                st.rerun()
+                # Add to current session chat history
+                st.session_state.chat_history.insert(0, (question, response))
                 
             except Exception as e:
-                st.error(f"Error processing question: {str(e)}")
+                st.error("Error processing query: " + str(e))
     
-    # Clear chat history button
-    if st.button("Clear Chat History"):
-        st.session_state.chat_history = []
-        st.rerun()
+    # Display query history
+    if st.session_state.chat_history:
+        st.markdown("---")
+        st.markdown("### Query History")
+        
+        # Show latest first
+        for i, (q, r) in enumerate(st.session_state.chat_history):
+            with st.container():
+                # User question
+                st.markdown(f"**Query:** {q}")
+                
+                # AI response
+                st.markdown("**Result:**")
+                display_response(r)
+                
+                if i < len(st.session_state.chat_history) - 1:
+                    st.markdown("---")
+    else:
+        st.markdown("### Welcome to Database Analytics Platform")
+        st.info("Enter a query above to begin analyzing your data. You can ask for visualizations, calculations, summaries, and more.")
 
 if __name__ == "__main__":
     main()

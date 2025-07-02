@@ -1,6 +1,9 @@
 # Sensitive data
 data/
 
+# Query history database
+query_history.db
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

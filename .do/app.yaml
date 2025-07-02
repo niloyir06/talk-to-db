@@ -1,0 +1,19 @@
+name: database-analytics-platform
+services:
+- name: web
+  source_dir: /
+  github:
+    branch: main
+    deploy_on_push: true
+  run_command: streamlit run streamlit_app.py --server.port $PORT --server.address 0.0.0.0
+  environment_slug: python
+  instance_count: 1
+  instance_size_slug: basic-xxs
+  http_port: 8080
+  envs:
+  - key: OPENAI_API_KEY
+    scope: RUN_TIME
+    type: SECRET
+  - key: PANDASAI_API_KEY
+    scope: RUN_TIME
+    type: SECRET
