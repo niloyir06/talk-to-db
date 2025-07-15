@@ -139,9 +139,31 @@ def load_data():
         return st.session_state.df
         
     try:
-        df = pai.read_csv("data/drc_mv_cfm_stock_of_lmis_2025_06_24.csv")
+        # df = pai.read_csv("data/drc_mv_cfm_stock_of_lmis_2025_06_24.csv")
+
+        df = pai.create(
+            path="noeticx/mysql-dataset",
+            description="monthly reports submitted from all facilities of DRC Ministry of Health",
+            source={
+                "type": "mysql",
+                "connection": {
+                    "host": os.getenv("DB_HOST"),
+                    "port": os.getenv("DB_PORT"),
+                    "user": os.getenv("DB_USER"),
+                    "password": os.getenv("DB_PASSWORD"),
+                    "database": os.getenv("DB_NAME")
+                },
+                "table": os.getenv("DB_TABLE")
+            }
+        )
         st.session_state.data_loaded = True
         return df
+    
+    except ValueError as ve:
+        df = pai.load("noeticx/mysql-dataset")
+        st.session_state.data_loaded = True
+        return df
+    
     except Exception as e:
         st.error(f"Error loading data: {str(e)}")
         return None

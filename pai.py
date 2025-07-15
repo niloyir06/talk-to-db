@@ -14,17 +14,21 @@ pai.config.set({"llm": llm,
                 })
 
 # Load your data
-df = pai.read_csv("data/drc_mv_cfm_stock_of_lmis_2025_06_24.csv")
-
-# # Create the data layer
-# companies = pai.create(
-#   path="noeticx/drc-mv-cfm-stock-of-lmis",
-#   df=df,
-#   description="Stock data"
-# )
-
-# stock_data = pai.load("noeticx/drc-mv-cfm-stock-of-lmis")
-# # stock_data.push()
+df = pai.create(
+    path="noeticx/mysql-dataset",
+    description="monthly reports submitted from all facilities of DRC Ministry of Health",
+    source={
+        "type": "mysql",
+        "connection": {
+            "host": "localhost",
+            "port": 3306,
+            "user": "dataviewer",
+            "password": "76d48392_6hM43224P_32",
+            "database": "infomedrdcnew_db"
+        },
+        "table": "mv_cfm_stock"
+    }
+)
 
 # while True:
 question = input("Ask a question about the data: ")
