@@ -13,6 +13,19 @@ import pandas as pd
 # Load environment variables
 load_dotenv()
 
+# Function to get available CSV files
+def get_available_csv_files():
+    """Get list of CSV files from the data folder"""
+    data_folder = "data"
+    try:
+        if os.path.exists(data_folder):
+            files = [f for f in os.listdir(data_folder) if f.endswith('.csv')]
+            return sorted(files)  # Sort alphabetically
+        return []
+    except Exception as e:
+        st.error(f"Error reading data folder: {e}")
+        return []
+
 # Configure the page
 st.set_page_config(
     page_title="Database Analytics Platform",
@@ -30,6 +43,10 @@ if 'initialized' not in st.session_state:
     st.session_state.initialized = False
 if 'data_loaded' not in st.session_state:
     st.session_state.data_loaded = False
+if 'selected_csv' not in st.session_state:
+    # Get available CSV files and select the first one by default
+    available_files = get_available_csv_files()
+    st.session_state.selected_csv = available_files[0] if available_files else None
 if 'user_id' not in st.session_state:
     # Try to get user_id from URL parameters first (for persistence across reloads)
     user_id_from_url = st.query_params.get('user_id', None)
@@ -134,38 +151,28 @@ def initialize_pandasai():
         return False
 
 def load_data():
-    """Load the CSV data - only if not already loaded"""
-    if st.session_state.get('data_loaded', False) and st.session_state.df is not None:
+    """Load the selected CSV data - only if not already loaded or if file changed"""
+    current_file = st.session_state.get('selected_csv')
+    
+    # Check if we need to reload data (file changed or not loaded)
+    if (st.session_state.get('data_loaded', False) and 
+        st.session_state.df is not None and 
+        st.session_state.get('current_loaded_file') == current_file):
         return st.session_state.df
         
+    if not current_file:
+        st.error("No CSV file selected")
+        return None
+        
     try:
-        # df = pai.read_csv("data/drc_mv_cfm_stock_of_lmis_2025_06_24.csv")
-
-        df = pai.create(
-            path="noeticx/mysql-dataset",
-            description="monthly reports submitted from all facilities of DRC Ministry of Health",
-            source={
-                "type": "mysql",
-                "connection": {
-                    "host": os.getenv("DB_HOST"),
-                    "port": os.getenv("DB_PORT"),
-                    "user": os.getenv("DB_USER"),
-                    "password": os.getenv("DB_PASSWORD"),
-                    "database": os.getenv("DB_NAME")
-                },
-                "table": os.getenv("DB_TABLE")
-            }
-        )
+        file_path = f"data/{current_file}"
+        df = pai.read_csv(file_path)
         st.session_state.data_loaded = True
-        return df
-    
-    except ValueError as ve:
-        df = pai.load("noeticx/mysql-dataset")
-        st.session_state.data_loaded = True
+        st.session_state.current_loaded_file = current_file
         return df
     
     except Exception as e:
-        st.error(f"Error loading data: {str(e)}")
+        st.error(f"Error loading data from {current_file}: {str(e)}")
         return None
 
 def display_response(response):
@@ -217,6 +224,15 @@ def display_response(response):
 
 # Main app
 def main():
+    # Check if any CSV files are available
+    if not st.session_state.get('selected_csv'):
+        available_files = get_available_csv_files()
+        if not available_files:
+            st.error("No CSV files found in the data folder. Please add CSV files to the 'data' directory.")
+            st.stop()
+        else:
+            st.session_state.selected_csv = available_files[0]
+    
     # Header
     st.title("Database Analytics Platform")
     st.markdown("Professional data analysis and insights generation")
@@ -225,6 +241,34 @@ def main():
     # Sidebar
     with st.sidebar:
         st.markdown("### System Control Panel")
+        
+        # CSV File Selection
+        st.markdown("### 📁 Data Source")
+        available_files = get_available_csv_files()
+        
+        if available_files:
+            selected_file = st.selectbox(
+                "Select CSV file:",
+                options=available_files,
+                index=available_files.index(st.session_state.selected_csv) if st.session_state.selected_csv in available_files else 0,
+                help="Choose a CSV file from the data folder to analyze"
+            )
+            
+            # Check if file selection changed
+            if selected_file != st.session_state.selected_csv:
+                st.session_state.selected_csv = selected_file
+                # Reset data loading state to force reload
+                st.session_state.data_loaded = False
+                st.session_state.df = None
+                st.session_state.chat_history = []  # Clear chat history for new dataset
+                st.rerun()
+            
+            st.success(f"✓ Selected: {selected_file}")
+        else:
+            st.error("No CSV files found in data folder")
+            st.stop()
+        
+        st.markdown("---")
         
         # User session info
         with st.expander("User Session", expanded=False):
@@ -249,7 +293,8 @@ def main():
             st.success("✓ Dataset Loaded")
             
             # Dataset stats
-            st.markdown("### � Dataset Overview")
+            st.markdown("### 📊 Dataset Overview")
+            st.info(f"Current file: {st.session_state.get('current_loaded_file', 'Unknown')}")
             try:
                 if hasattr(st.session_state.df, 'shape'):
                     rows, cols = st.session_state.df.shape
