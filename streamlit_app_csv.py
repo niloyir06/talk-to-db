@@ -150,29 +150,20 @@ def initialize_pandasai():
         st.error(f"Error initializing PandasAI: {str(e)}")
         return False
 
-def load_data():
-    """Load the selected CSV data - only if not already loaded or if file changed"""
-    current_file = st.session_state.get('selected_csv')
-    
-    # Check if we need to reload data (file changed or not loaded)
-    if (st.session_state.get('data_loaded', False) and 
-        st.session_state.df is not None and 
-        st.session_state.get('current_loaded_file') == current_file):
-        return st.session_state.df
-        
-    if not current_file:
+@st.cache_data(persist="disk")
+def load_data(file_name):
+    """Load the selected CSV data with caching based on file name"""
+    if not file_name:
         st.error("No CSV file selected")
         return None
         
     try:
-        file_path = f"data/{current_file}"
+        file_path = f"data/{file_name}"
         df = pai.read_csv(file_path)
-        st.session_state.data_loaded = True
-        st.session_state.current_loaded_file = current_file
         return df
     
     except Exception as e:
-        st.error(f"Error loading data from {current_file}: {str(e)}")
+        st.error(f"Error loading data from {file_name}: {str(e)}")
         return None
 
 def display_response(response):
@@ -241,11 +232,11 @@ def main():
     # Sidebar
     with st.sidebar:
         st.markdown("### System Control Panel")
-        
+
         # CSV File Selection
         st.markdown("### 📁 Data Source")
         available_files = get_available_csv_files()
-        
+
         if available_files:
             selected_file = st.selectbox(
                 "Select CSV file:",
@@ -253,16 +244,17 @@ def main():
                 index=available_files.index(st.session_state.selected_csv) if st.session_state.selected_csv in available_files else 0,
                 help="Choose a CSV file from the data folder to analyze"
             )
-            
+
             # Check if file selection changed
             if selected_file != st.session_state.selected_csv:
                 st.session_state.selected_csv = selected_file
                 # Reset data loading state to force reload
                 st.session_state.data_loaded = False
                 st.session_state.df = None
+                st.session_state.current_loaded_file = None
                 st.session_state.chat_history = []  # Clear chat history for new dataset
                 st.rerun()
-            
+
             st.success(f"✓ Selected: {selected_file}")
         else:
             st.error("No CSV files found in data folder")
@@ -322,13 +314,14 @@ def main():
             else:
                 st.stop()
     
-    # Load data if not already loaded
-    if st.session_state.df is None:
+    # Load data if not already loaded or if file changed
+    if (st.session_state.df is None or 
+        st.session_state.get('current_loaded_file') != st.session_state.get('selected_csv')):
         with st.spinner("Loading dataset..."):
-            st.session_state.df = load_data()
+            st.session_state.df = load_data(st.session_state.selected_csv)
             if st.session_state.df is not None:
-                # Don't rerun after loading to preserve state
-                pass
+                st.session_state.data_loaded = True
+                st.session_state.current_loaded_file = st.session_state.selected_csv
     
     if st.session_state.df is None:
         st.error("Failed to load dataset. Please verify the data file path and try again.")
