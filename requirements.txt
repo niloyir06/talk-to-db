@@ -6,3 +6,4 @@ streamlit
 pillow
 geopandas
 plotly
+faster-whisper
