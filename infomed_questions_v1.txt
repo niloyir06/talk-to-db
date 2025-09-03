@@ -1,0 +1,227 @@
+question: What are the different product groups?
+
+sql: select ItemGroupId, GroupName from t_itemgroup order by GroupName
+
+question: What are the different health programs?
+
+sql: select ItemGroupId, GroupName from t_itemgroup order by GroupName
+
+question: How many product groups do we have?
+
+sql: select count(ItemGroupId) from t_itemgroup
+
+question: How many products do we have?
+
+sql: select count(ItemNo) from t_itemlist where IsActive=1
+
+question: Show the list of products, including their groups
+
+sql: select GroupName, ItemCode, ItemName from t_itemgroup inner join t_itemlist on t_itemgroup.ItemGroupId = t_itemlist.ItemGroupId where t_itemlist.IsActive=1 order by GroupName, ItemName
+
+question: Show the list of product groups and total products under each group
+
+sql: select GroupName, count(ItemCode) from t_itemgroup inner join t_itemlist on t_itemgroup.ItemGroupId = t_itemlist.ItemGroupId where t_itemlist.IsActive=1 group by GroupName order by GroupName
+
+question: How many regions are there?
+
+sql: select count(RegionId) from t_region
+
+question: Show the list of regions
+
+sql: select RegionName from t_region order by RegionName
+
+question: How many districts do we have?
+
+sql: select count(DistrictId) from t_districts
+
+question: What are the districts, show with their corresponding regions
+
+sql: select RegionName, DIstrictName from t_region inner join t_districts on t_region.RegionId = t_districts.RegionId order by RegionName, DIstrictName
+
+question: Show the list of regions and number of districts under each region
+
+sql: select RegionName, count(DistrictId) from t_region inner join t_districts on t_region.RegionId = t_districts.RegionId group by RegionName order by RegionName
+
+question: What is the total number of facilities?
+
+sql: select count(FacilityId) from t_facility
+
+question: Show the count of facilities grouped by region and district
+
+sql: select RegionName, DistrictName, count(FacilityId) from t_region, t_districts, t_facility where t_region.RegionId = t_facility.RegionId and t_districts.DistrictId = t_facility.DistrictId group by RegionName, DistrictName order by RegionName, DistrictName
+
+question: List the product groups or programs with the count of facilities under each program
+
+sql: select GroupName, count(t_facility.FacilityId) from t_facility, t_facility_group_map, t_itemgroup where t_facility.FacilityId = t_facility_group_map.FacilityId and t_itemgroup.ItemGroupId = t_facility_group_map.ItemGroupId group by GroupName order by GroupName
+
+question: What is the reporting rate by facility level in May 2025 for 'AUTRES MEG' program in region 'Haut Katanga' and BCZ 'Kautba'?
+
+sql: SELECT m.FLevelName, m.fCount, n.invCount, FORMAT((n.invCount*100)/m.fCount,1) percent 
+FROM (
+	SELECT p.FLevelId,q.FLevelName, COUNT(p.FacilityId) fCount 
+	FROM t_facility p INNER JOIN t_facility_level q ON p.FLevelId = q.FLevelId 
+	INNER JOIN t_region r ON p.RegionId=r.RegionId 
+	INNER JOIN t_districts s ON p.DistrictId=s.DistrictId 
+	INNER JOIN t_facility_group_map t ON p.FacilityId=t.FacilityId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE u.GroupName='AUTRES MEG' 
+	AND r.`RegionName`='Haut Katanga' 
+	AND s.DistrictName='Katuba' 
+	AND (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE)) 
+	GROUP BY p.FLevelId,q.FLevelName) m 
+LEFT JOIN (
+	SELECT c.FLevelId, COUNT(a.FacilityId) invCount 
+	FROM t_cfm_masterstockstatus a 
+	INNER JOIN t_facility c ON a.FacilityId = c.FacilityId 
+	INNER JOIN t_facility_group_map t ON c.FacilityId=t.FacilityId 
+	INNER JOIN t_region e ON c.RegionId=e.RegionId 
+	INNER JOIN t_districts f ON c.DistrictId=f.DistrictId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE a.Year=2025 
+	AND a.MonthId = 5 
+	AND a.StatusId = 5 
+	AND u.GroupName='AUTRES MEG' 
+	AND e.`RegionName`='Haut Katanga' 
+	AND f.DistrictName='Katuba' 
+	AND (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE)) 	
+	GROUP BY c.FLevelId) n ON m.FLevelId = n.FLevelId 
+ORDER BY m.FLevelId DESC;
+
+question: What is the national reporting rate of May 2025 for each program?
+
+sql: SELECT m.GroupName, m.fCount, n.invCount, FORMAT((n.invCount*100)/m.fCount,1) percent 
+FROM (
+	SELECT u.ItemGroupId, u.GroupName, COUNT(p.FacilityId) fCount 
+	FROM t_facility p INNER JOIN t_facility_group_map t ON p.FacilityId=t.FacilityId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE)) 
+	GROUP BY u.ItemGroupId, u.GroupName) m 
+LEFT JOIN (
+	SELECT t.ItemGroupId, COUNT(DISTINCT a.FacilityId) invCount 
+	FROM t_cfm_masterstockstatus a 
+	INNER JOIN t_facility c ON a.FacilityId = c.FacilityId 
+	INNER JOIN t_facility_group_map t ON c.FacilityId=t.FacilityId
+	WHERE a.Year=2025 
+	AND a.MonthId = 5 
+	AND a.StatusId = 5 
+	AND (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE)) 	
+	GROUP BY t.ItemGroupId) n ON m.ItemGroupId = n.ItemGroupId 
+ORDER BY m.GroupName DESC;
+
+question: Show a table of reporting rate by region, BCZ, facility level and program for May 2025?
+
+sql: SELECT m.RegionName,m.DistrictName,m.FLevelName,m.GroupName, m.fCount, n.invCount, FORMAT((n.invCount*100)/m.fCount,1) percent 
+FROM (
+	SELECT p.RegionId,p.DistrictId,p.FLevelId,t.ItemGroupId,
+	r.RegionName,s.DistrictName,q.FLevelName,u.GroupName, COUNT(p.FacilityId) fCount 
+	FROM t_facility p INNER JOIN t_facility_level q ON p.FLevelId = q.FLevelId 
+	INNER JOIN t_region r ON p.RegionId=r.RegionId 
+	INNER JOIN t_districts s ON p.DistrictId=s.DistrictId 
+	INNER JOIN t_facility_group_map t ON p.FacilityId=t.FacilityId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE)) 
+	GROUP BY p.RegionId,p.DistrictId,p.FLevelId,t.ItemGroupId,
+	r.RegionName,s.DistrictName,q.FLevelName,u.GroupName) m 
+LEFT JOIN (
+	SELECT c.RegionId,c.DistrictId,c.FLevelId,t.ItemGroupId, COUNT(a.FacilityId) invCount 
+	FROM t_cfm_masterstockstatus a  
+	INNER JOIN t_facility c ON a.FacilityId = c.FacilityId 
+	INNER JOIN t_facility_group_map t ON c.FacilityId=t.FacilityId
+	INNER JOIN t_region e ON c.RegionId=e.RegionId 
+	INNER JOIN t_districts f ON c.DistrictId=f.DistrictId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE a.Year=2025 
+	AND a.MonthId = 5 
+	AND a.StatusId = 5 
+	and (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE))	
+	GROUP BY c.RegionId,c.DistrictId,c.FLevelId,t.ItemGroupId) n ON m.RegionId=n.RegionId and m.DistrictId = n.DistrictId and m.FLevelId = n.FLevelId and m.ItemGroupId = n.ItemGroupId 
+ORDER BY m.RegionName,m.DistrictName,m.FLevelName,m.GroupName;
+
+question: Show a table of reporting rate by region, facility level and program for May 2025?
+
+sql: SELECT m.RegionName,m.FLevelName,m.GroupName, m.fCount, n.invCount, FORMAT((n.invCount*100)/m.fCount,1) percent 
+FROM (
+	SELECT p.RegionId,p.FLevelId,t.ItemGroupId,
+	r.RegionName,q.FLevelName,u.GroupName, COUNT(p.FacilityId) fCount 
+	FROM t_facility p INNER JOIN t_facility_level q ON p.FLevelId = q.FLevelId 
+	INNER JOIN t_region r ON p.RegionId=r.RegionId 
+	INNER JOIN t_facility_group_map t ON p.FacilityId=t.FacilityId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE)) 
+	GROUP BY p.RegionId,p.FLevelId,t.ItemGroupId,
+	r.RegionName,q.FLevelName,u.GroupName) m 
+LEFT JOIN (
+	SELECT c.RegionId,c.FLevelId,t.ItemGroupId, COUNT(a.FacilityId) invCount 
+	FROM t_cfm_masterstockstatus a  
+	INNER JOIN t_facility c ON a.FacilityId = c.FacilityId 
+	INNER JOIN t_facility_group_map t ON c.FacilityId=t.FacilityId
+	INNER JOIN t_region e ON c.RegionId=e.RegionId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE a.Year=2025 
+	AND a.MonthId = 5 
+	AND a.StatusId = 5 
+	and (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE))	
+	GROUP BY c.RegionId,c.FLevelId,t.ItemGroupId) n ON m.RegionId=n.RegionId and m.FLevelId = n.FLevelId and m.ItemGroupId = n.ItemGroupId 
+ORDER BY m.RegionName,m.FLevelName,m.GroupName;
+
+question: Show a table of reporting rate by region and program for May 2025?
+
+sql: SELECT m.RegionName,m.GroupName, m.fCount, n.invCount, FORMAT((n.invCount*100)/m.fCount,1) percent 
+FROM (
+	SELECT p.RegionId,t.ItemGroupId,
+	r.RegionName,u.GroupName, COUNT(p.FacilityId) fCount 
+	FROM t_facility p 
+	INNER JOIN t_region r ON p.RegionId=r.RegionId 
+	INNER JOIN t_facility_group_map t ON p.FacilityId=t.FacilityId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE)) 
+	GROUP BY p.RegionId,t.ItemGroupId,
+	r.RegionName,u.GroupName) m 
+LEFT JOIN (
+	SELECT c.RegionId,t.ItemGroupId, COUNT(a.FacilityId) invCount 
+	FROM t_cfm_masterstockstatus a  
+	INNER JOIN t_facility c ON a.FacilityId = c.FacilityId 
+	INNER JOIN t_facility_group_map t ON c.FacilityId=t.FacilityId
+	INNER JOIN t_region e ON c.RegionId=e.RegionId 
+	INNER JOIN t_itemgroup u ON t.ItemGroupId=u.ItemGroupId 
+	WHERE a.Year=2025 
+	AND a.MonthId = 5 
+	AND a.StatusId = 5 
+	and (CAST(CONCAT(IFNULL(t.StartYearId,'2015'),'-',IFNULL(t.StartMonthId,'01'),'-01') AS DATE) <= CAST('2025-5-01' AS DATE)) 
+	AND (CAST(CONCAT(IFNULL(t.EndYearId,'2050'),'-',IFNULL(t.EndMonthId,'01'),'-01') AS DATE) >= CAST('2025-5-01' AS DATE))	
+	GROUP BY c.RegionId,t.ItemGroupId) n ON m.RegionId=n.RegionId and m.ItemGroupId = n.ItemGroupId 
+ORDER BY m.RegionName,m.GroupName;
+
+
+question: What is the national stock balance, average monthly consumption (AMC) and month of stock (MOS) of key products in Jun 2025?
+sql: select ProductGroup, ProductName, ClosingStock, AdjustAMC, MOS from mv_cnm_stock where MonthId=6 and Year=2025 order by ProductGroup, ProductName;
+
+question: Show national dispense or consumption trend for FP commpdities for last 6 months  
+sql: select ProductName, CONCAT(MonthId,'-',Year) as 'Month-Year', DispenseQty from mv_cnm_stock where ProductGroup='PF' order by ProductName, CONCAT(MonthId,'-',Year);
+
+question: Summarize products based on their current national MOS status in May 2025
+sql: select MOSTypeName, count(Id) from mv_cnm_stock where MonthId=5 and Year=2025 and ProductGroup='MALARIA' group by MOSTypeName;
+
+question: List the products which are nationally stockout 
+sql: select ProductGroup, ProductName from mv_cnm_stock where ClosingStock = 0;
+
+
+question: Find the top 10 BCZ warehouse who has highest average consumption amount in May 2025
+sql: select ProvinceName, BCZName, FacilityName, sum(AMC*Price) from mv_cfm_stock where FacilityType='BCZ' and MonthName='5-May' and Year=2025 group by ProvinceName, BCZName, FacilityName order by sum(AMC*Price) desc limit 10;
+
+question: Find the top 10 BCZ warehouse who are holding the most amount of stock in May 2025
+sql: select ProvinceName, BCZName, FacilityName, sum(ClosingStock*Price) from mv_cfm_stock where FacilityType='BCZ' and MonthName='5-May' and Year=2025 group by ProvinceName, BCZName, FacilityName order by sum(ClosingStock*Price) desc limit 10;
+
+question: Find top 3 products in each product group which has highest average consumption or demand
+sql: select ProductGroup, ProductName, AMC from (select ProductGroup, ProductName, AMC, ROW_NUMBER() OVER (PARTITION BY ProductGroup ORDER BY AMC DESC) as rn from mv_cnm_stock where MonthName='5-May' and year=2025) rn_ordered where rn <= 3;
+
+
