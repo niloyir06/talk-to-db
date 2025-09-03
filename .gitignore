@@ -4,6 +4,9 @@ data/
 # Query history database
 query_history.db
 
+# Map shapefiles
+gadm36_BGD_shp/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
